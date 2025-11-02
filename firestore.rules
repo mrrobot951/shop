@@ -1,0 +1,44 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Users collection (all roles)
+    match /users/{userId} {
+      allow read: if request.auth != null; // signed in can read profiles
+      allow write: if request.auth != null && request.auth.uid == userId;
+    }
+
+    // Vendors collection
+    match /vendors/{vendorId} {
+      allow read: if true; // anyone can view vendor info
+      // Allow write for creates (vendorId matches uid and ownerId matches) or updates (ownerId matches)
+      allow write: if request.auth != null 
+                   && vendorId == request.auth.uid
+                   && (
+                     // For creates: check request.resource.data.ownerId
+                     (!exists(/databases/$(database)/documents/vendors/$(vendorId)) && request.resource.data.ownerId == request.auth.uid)
+                     ||
+                     // For updates: check resource.data.ownerId
+                     (exists(/databases/$(database)/documents/vendors/$(vendorId)) && resource.data.ownerId == request.auth.uid)
+                   );
+
+      // Vendor products
+      match /products/{productId} {
+        allow read: if true; // anyone can view products
+        allow write: if request.auth != null
+                     && get(/databases/$(database)/documents/vendors/$(vendorId)).data.ownerId == request.auth.uid;
+      }
+    }
+
+    // Orders
+    match /orders/{orderId} {
+      allow read: if request.auth != null 
+                  && (request.auth.uid == resource.data.customerId 
+                      || request.auth.uid == resource.data.vendorId);
+      allow write: if request.auth != null 
+                   && (request.auth.uid == request.resource.data.customerId 
+                       || request.auth.uid == request.resource.data.vendorId);
+    }
+  }
+}
